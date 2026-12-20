@@ -1,6 +1,6 @@
 import SwiftUI
 import AppKit
-import Combine
+import Observation
 import AVFoundation
 
 private let delivery = Bundle.main.bundleURL.deletingLastPathComponent()
@@ -28,43 +28,45 @@ enum Page: String, CaseIterable, Identifiable {
     var icon: String { switch self { case .home: "square.grid.2x2.fill"; case .phone: "phone.fill"; case .sms: "message.fill"; case .mail: "envelope.fill"; case .device: "hifispeaker.fill" } }
 }
 
-@MainActor final class AppModel: ObservableObject {
-    @Published var page: Page = .home
-    @Published var starting = true
-    @Published var online = false
-    @Published var registered = false
-    @Published var simReady = false
-    @Published var registrationLabel = "尚未注册网络"
-    @Published var radioDetails = ""
-    @Published var banner = ""
-    @Published var number = ""
-    @Published var smsNumber = ""
-    @Published var smsText = ""
-    @Published var smsResult = ""
-    @Published var sendingSMS = false
-    @Published var busyCall = false
-    @Published var callState = "idle"
-    @Published var callNumber = ""
-    @Published var callError = ""
-    @Published var incoming = false
-    @Published var muted = false
-    @Published var connectedAt: Date?
-    @Published var messages: [SMS] = []
-    @Published var receiverText = "正在读取短信归档…"
-    @Published var inputs: [AudioDevice] = []
-    @Published var outputs: [AudioDevice] = []
-    @Published var input = ""
-    @Published var output = ""
-    @Published var audioSaved = false
-    @Published var from = defaultMailbox
-    @Published var to = defaultMailbox
-    @Published var authorization = ""
-    @Published var mailEnabled = false
-    @Published var passwordConfigured = false
-    @Published var mailLocked = false
-    @Published var mailResult = ""
-    @Published var savingMail = false
-    @Published var events: [MailEvent] = []
+@MainActor @Observable final class AppModel {
+    var page: Page = .home
+    var starting = true
+    var online = false
+    var registered = false
+    var simReady = false
+    var registrationLabel = "尚未注册网络"
+    var radioDetails = ""
+    var banner = ""
+    var number = ""
+    var smsNumber = ""
+    var smsText = ""
+    var smsResult = ""
+    var sendingSMS = false
+    var busyCall = false
+    var callState = "idle"
+    var callNumber = ""
+    var callError = ""
+    var incoming = false
+    var muted = false
+    var connectedAt: Date?
+    var messages: [SMS] = []
+    var receiverText = "正在读取短信归档…"
+    var inputs: [AudioDevice] = []
+    var outputs: [AudioDevice] = []
+    var input = ""
+    var output = ""
+    var audioSaved = false
+    var loadingAudio = false
+    var savingAudio = false
+    var from = defaultMailbox
+    var to = defaultMailbox
+    var authorization = ""
+    var mailEnabled = false
+    var passwordConfigured = false
+    var mailLocked = false
+    var mailResult = ""
+    var savingMail = false
+    var events: [MailEvent] = []
     private let directory: URL
     private let localSession: URLSession
     private static func makeSession() -> URLSession {
@@ -72,37 +74,37 @@ enum Page: String, CaseIterable, Identifiable {
         cfg.connectionProxyDictionary=[:]
         return URLSession(configuration:cfg)
     }
-    @Published var serviceReady = false
-    @Published var signalText = "暂无读数"
-    @Published var callStatusKnown = false
-    @Published var mailStatusKnown = false
-    private var mailFormLoaded = false
-    @Published var eventsError = ""
-    @Published var updatedAt: Date?
-    @Published var smsSearch = ""
-    @Published var unreadOnly = false
-    @Published var selectedSMS: String?
-    @Published var local = FXLocal()
-    @Published var contactName = ""
-    @Published var diagnostic = ""
-    @Published var diagnosing = false
-    @Published var showDetails = false
-    @Published var mailSavedEnabled = false
-    @Published var storageText = ""
-    @Published var dataError = ""
-    @Published var fileWaiting=false
-    @Published var theme="浅色"
-    private var currentCallID: String?
-    private var currentCallConnected = false
-    private var launched = false
-    private var refreshing = false
-    private var tickCount = 0
-    private var refreshLoop: Task<Void,Never>?
-    private var lastRingSound = Date.distantPast
+    var serviceReady = false
+    var signalText = "暂无读数"
+    var callStatusKnown = false
+    var mailStatusKnown = false
+    @ObservationIgnored private var mailFormLoaded = false
+    var eventsError = ""
+    var updatedAt: Date?
+    var smsSearch = ""
+    var unreadOnly = false
+    var selectedSMS: String?
+    var local = FXLocal()
+    var contactName = ""
+    var diagnostic = ""
+    var diagnosing = false
+    var showDetails = false
+    var mailSavedEnabled = false
+    var storageText = ""
+    var dataError = ""
+    var fileWaiting=false
+    var theme="浅色"
+    @ObservationIgnored private var currentCallID: String?
+    @ObservationIgnored private var currentCallConnected = false
+    @ObservationIgnored private var launched = false
+    @ObservationIgnored private var refreshing = false
+    @ObservationIgnored private var tickCount = 0
+    @ObservationIgnored private var refreshLoop: Task<Void,Never>?
+    @ObservationIgnored private var lastRingSound = Date.distantPast
     private let decoder: JSONDecoder = { let d=JSONDecoder();d.keyDecodingStrategy = .convertFromSnakeCase;return d }()
 
     var callLabel: String { if callState != "idle" && (!online || !callStatusKnown) { return "上次通话状态" }; switch callState {case "ringing": return incoming ? "有来电":"对方正在振铃";case "dialing": return "正在呼叫";case "answering": return "正在接听";case "connected": return "通话中";default:return "拨号"} }
-    var audioReady: Bool { !input.isEmpty && !output.isEmpty && inputs.contains(where:{$0.name==input}) && outputs.contains(where:{$0.name==output}) && audioSaved }
+    var audioReady: Bool { !loadingAudio && !savingAudio && !input.isEmpty && !output.isEmpty && inputs.contains(where:{$0.name==input}) && outputs.contains(where:{$0.name==output}) && audioSaved }
     var statusTitle: String {
         if fileWaiting { return "等待文件访问" }
         if starting { return "正在连接本地服务" }
@@ -136,7 +138,7 @@ enum Page: String, CaseIterable, Identifiable {
             FXRules.validNumber(smsNumber) && FXRules.validSMS(smsText)
     }
     var canRestart: Bool {
-        !starting && !busyCall && !sendingSMS && !diagnosing &&
+        !starting && !busyCall && !sendingSMS && !diagnosing && !loadingAudio && !savingAudio &&
             (!serviceReady || !online || (callStatusKnown && callState == "idle"))
     }
     var canDiagnose: Bool {
@@ -150,7 +152,7 @@ enum Page: String, CaseIterable, Identifiable {
     var selectedMessage:SMS? { messages.first{$0.id==selectedSMS} }
     var mailState:String { if !serviceReady{return "等待连接"};if !mailStatusKnown{return "待确认"};return mailLocked ? "等待授权" : (!passwordConfigured ? "待配置" : (mailSavedEnabled ? "已启用":"已暂停")) }
     private let storeQueue=DispatchQueue(label:"com.zjx.fengxin.local-store")
-    @Published var dataLoaded=false
+    var dataLoaded=false
     init(directory: URL = delivery, session: URLSession? = nil) {
         self.directory = directory
         self.localSession = session ?? Self.makeSession()
@@ -177,6 +179,10 @@ enum Page: String, CaseIterable, Identifiable {
         storeQueue.async { [weak self, directory] in
             do {let d=directory.appendingPathComponent("data");try FileManager.default.createDirectory(at:d,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700]);let url=d.appendingPathComponent("fengxin-ui.json");try bytes.write(to:url,options:.atomic);try FileManager.default.setAttributes([.posixPermissions:0o600],ofItemAtPath:url.path)}catch{let text=error.localizedDescription;Task{@MainActor in self?.dataError="本地草稿未保存："+text}}
         }
+    }
+    func stopRefreshing() {
+        refreshLoop?.cancel()
+        refreshLoop = nil
     }
     func finishSavingDraft() {
         // A final edit can still be queued when the user quits the menu bar app.
@@ -228,7 +234,12 @@ enum Page: String, CaseIterable, Identifiable {
         if let error {banner=error}
         await refresh();if serviceReady{await loadAudio();await loadMail()}
         if refreshLoop == nil { refreshLoop = Task { [weak self] in
-            while !Task.isCancelled {try? await Task.sleep(nanoseconds:2_000_000_000);guard let self else{return};if !self.starting{await self.refresh()}}
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(2)) }
+                catch { return }
+                guard !Task.isCancelled, let self else { return }
+                if !self.starting { await self.refresh() }
+            }
         }}
     }
     func refresh(all: Bool = false) async {
@@ -380,13 +391,47 @@ enum Page: String, CaseIterable, Identifiable {
         }
     }
     func loadAudio() async {
-        do {let s=try await dictionary("/api/desktop/audio"),d=s["devices"] as? [String:Any] ?? [:],chosen=s["selected"] as? [String:Any] ?? [:]
-            inputs=try decoder.decode([AudioDevice].self,from:JSONSerialization.data(withJSONObject:d["inputs"] ?? []));outputs=try decoder.decode([AudioDevice].self,from:JSONSerialization.data(withJSONObject:d["outputs"] ?? []))
-            input=chosen["input"] as? String ?? "";output=chosen["output"] as? String ?? "";audioSaved = !input.isEmpty && !output.isEmpty
-            if input.isEmpty && inputs.count==1 {input=inputs[0].name};if output.isEmpty {output=outputs.first?.name ?? ""}
-        }catch{banner=error.localizedDescription}
+        guard !loadingAudio, !savingAudio, callState == "idle", !busyCall else { return }
+        loadingAudio = true
+        defer { loadingAudio = false }
+        let previousInput = input
+        let previousOutput = output
+        do {
+            let settings = try await dictionary("/api/desktop/audio")
+            let devices = settings["devices"] as? [String:Any] ?? [:]
+            let selected = settings["selected"] as? [String:Any] ?? [:]
+            let availableInputs = try decoder.decode([AudioDevice].self, from: JSONSerialization.data(withJSONObject: devices["inputs"] ?? []))
+            let availableOutputs = try decoder.decode([AudioDevice].self, from: JSONSerialization.data(withJSONObject: devices["outputs"] ?? []))
+            inputs = availableInputs
+            outputs = availableOutputs
+            // A delayed refresh must preserve edits made after it started.
+            guard input == previousInput, output == previousOutput else { return }
+            input = selected["input"] as? String ?? ""
+            output = selected["output"] as? String ?? ""
+            audioSaved = !input.isEmpty && !output.isEmpty
+            if input.isEmpty && inputs.count == 1 { input = inputs[0].name }
+            if output.isEmpty { output = outputs.first?.name ?? "" }
+        } catch {
+            banner = error.localizedDescription
+        }
     }
-    func saveAudio() async {do{_ = try await api("/api/desktop/audio",body:["input":input,"output":output]);audioSaved=true;banner="音频设备已保存。"}catch{banner=error.localizedDescription}}
+    func saveAudio() async {
+        guard serviceReady, !savingAudio, !loadingAudio, callState == "idle", !busyCall,
+              inputs.contains(where: { $0.name == input }),
+              outputs.contains(where: { $0.name == output }) else { return }
+        let selectedInput = input
+        let selectedOutput = output
+        savingAudio = true
+        defer { savingAudio = false }
+        do {
+            _ = try await api("/api/desktop/audio", body: ["input": selectedInput, "output": selectedOutput])
+            audioSaved = input == selectedInput && output == selectedOutput
+            banner = audioSaved ? "音频设备已保存。" : "原音频选择已保存，请保存当前的新选择。"
+        } catch {
+            audioSaved = false
+            banner = error.localizedDescription
+        }
+    }
     func loadMail() async {
         do {let s=try await dictionary("/api/notifications/settings");applyMailStatus(s);mailEnabled=mailSavedEnabled
             if let f=s["from"] as? String,!f.isEmpty{from=f};if let t=s["to"] as? String,!t.isEmpty{to=t}
@@ -437,13 +482,13 @@ struct Empty:View {
     var body:some View{VStack(spacing:10){Image(systemName:icon).font(.system(size:26)).foregroundStyle(.tertiary);Text(title).font(.subheadline.weight(.medium));Text(detail).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)}.frame(maxWidth:.infinity).padding(.vertical,25)}
 }
 struct RootView:View {
-    @ObservedObject var model:AppModel
+    @Bindable var model:AppModel
     var body:some View {
         NavigationSplitView {
             VStack(alignment:.leading,spacing:8){
                 HStack(spacing:12){Image(systemName:"antenna.radiowaves.left.and.right").font(.title2).foregroundStyle(accent).frame(width:42,height:42).background(accent.opacity(0.12),in:RoundedRectangle(cornerRadius:12));VStack(alignment:.leading,spacing:3){Text("蜂信").font(.title2.weight(.semibold));Text("你的桌面通信中心").font(.caption2).foregroundStyle(.secondary)}}.padding(.horizontal,18).padding(.top,22).padding(.bottom,22)
                 List(Page.allCases,selection:$model.page){p in HStack{Label(p.rawValue,systemImage:p.icon);Spacer();if p == .sms && model.unread>0{Pill(text:"\(model.unread)",color:accent)}}.tag(p)}.listStyle(.sidebar)
-                VStack(alignment:.leading,spacing:10){HStack{Circle().fill(model.registered ? .green:(model.online ? .orange:.secondary)).frame(width:7,height:7);Text(model.statusTitle).font(.caption)};Text("关闭窗口，保持后台运行").font(.caption2).foregroundStyle(.secondary);Text("蜂信 1.0 · Mac").font(.caption2).foregroundStyle(.tertiary)}.padding(18)
+                VStack(alignment:.leading,spacing:10){HStack{Circle().fill(model.registered ? .green:(model.online ? .orange:.secondary)).frame(width:7,height:7);Text(model.statusTitle).font(.caption)};Text("关闭窗口，保持后台运行").font(.caption2).foregroundStyle(.secondary);Text("蜂信 1.1 · Mac").font(.caption2).foregroundStyle(.tertiary)}.padding(18)
             }.navigationSplitViewColumnWidth(min:215,ideal:225,max:245)
         } detail: {
             ScrollView {
@@ -566,13 +611,14 @@ struct RootView:View {
                 if !model.diagnostic.isEmpty{Text(model.diagnostic).font(.system(.caption,design:.monospaced)).textSelection(.enabled)}
             }
             Card("电脑通话音频",icon:"headphones"){
-                Picker("麦克风",selection:Binding(get:{model.input},set:{model.input=$0;model.audioSaved=false})){Text("请选择麦克风").tag("");ForEach(model.inputs,id:\.name){Text($0.name).tag($0.name)}}
-                Picker("扬声器 / 耳机",selection:Binding(get:{model.output},set:{model.output=$0;model.audioSaved=false})){Text("请选择扬声器").tag("");ForEach(model.outputs,id:\.name){Text($0.name).tag($0.name)}}
-                HStack{Button("刷新音频设备"){Task{await model.loadAudio()}}.disabled(!model.serviceReady);Button("保存音频选择"){Task{await model.saveAudio()}}.buttonStyle(.borderedProminent).disabled(!model.serviceReady || model.input.isEmpty || model.output.isEmpty);Pill(text:model.audioReady ? "音频已就绪":"待设置",color:model.audioReady ? .green:.secondary)}.disabled(model.callState != "idle")
+                Picker("麦克风",selection:Binding(get:{model.input},set:{model.input=$0;model.audioSaved=false})){Text("请选择麦克风").tag("");ForEach(model.inputs,id:\.name){Text($0.name).tag($0.name)}}.disabled(model.loadingAudio || model.savingAudio || model.callState != "idle")
+                Picker("扬声器 / 耳机",selection:Binding(get:{model.output},set:{model.output=$0;model.audioSaved=false})){Text("请选择扬声器").tag("");ForEach(model.outputs,id:\.name){Text($0.name).tag($0.name)}}.disabled(model.loadingAudio || model.savingAudio || model.callState != "idle")
+                HStack{Button("刷新音频设备"){Task{await model.loadAudio()}}.disabled(!model.serviceReady);Button("保存音频选择"){Task{await model.saveAudio()}}.buttonStyle(.borderedProminent).disabled(!model.serviceReady || model.input.isEmpty || model.output.isEmpty);Pill(text:model.audioReady ? "音频已就绪":"待设置",color:model.audioReady ? .green:.secondary)}.disabled(model.callState != "idle" || model.loadingAudio || model.savingAudio)
+                if model.loadingAudio || model.savingAudio { ProgressView(model.savingAudio ? "正在保存音频选择…" : "正在读取音频设备…").controlSize(.small) }
                 Text("使用带麦克风的耳机可减少回声。插入新设备后，刷新并保存选择。").font(.caption).foregroundStyle(.secondary)
             }
             Card("蜂信 · 关于与数据",icon:"info.circle"){
-                Text("你的 Mac 桌面通信工具 · 1.0.0").font(.subheadline.weight(.semibold))
+                Text("你的 Mac 桌面通信工具 · 1.1.0").font(.subheadline.weight(.semibold))
                 Picker("界面外观",selection:Binding(get:{model.theme},set:{model.theme=$0;model.persist()})){ForEach(["浅色","深色","跟随系统"],id:\.self){Text($0).tag($0)}}
                 Text("关闭窗口后继续在菜单栏运行。退出应用或 Mac 休眠期间，短信接收与转发暂停。").font(.callout).foregroundStyle(.secondary)
                 HStack{Button("打开数据文件夹"){NSWorkspace.shared.open(delivery.appendingPathComponent("data"))};Button("查看连接日志"){NSWorkspace.shared.open(delivery.appendingPathComponent("logs/launcher.log"))};Button("组件来源与许可"){NSWorkspace.shared.open(delivery.appendingPathComponent("NOTICE.md"))}}
@@ -584,6 +630,7 @@ struct RootView:View {
     weak var model:AppModel?
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool{false}
     func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply{
+        model?.stopRefreshing()
         model?.finishSavingDraft()
         guard model?.serviceReady==true else{return .terminateNow}
         Task{_ = await Task.detached{AppModel.launcher("stop")}.value;NSApp.reply(toApplicationShouldTerminate:true)};return .terminateLater
@@ -592,7 +639,7 @@ struct RootView:View {
 #if !FENGXIN_MODEL_TESTS
 @main struct FengxinMacApp:App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
-    @StateObject private var model=AppModel()
+    @State private var model=AppModel()
     var body:some Scene {
         WindowGroup("蜂信"){RootView(model:model).task{delegate.model=model;await model.start()}}.defaultSize(width:1180,height:820).commands{CommandGroup(replacing:.newItem){}}
         MenuBarExtra("蜂信",systemImage:"antenna.radiowaves.left.and.right"){

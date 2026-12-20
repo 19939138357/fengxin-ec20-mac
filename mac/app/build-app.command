@@ -14,10 +14,10 @@ if [[ ! -x "$FENGXIN_OUTPUT_DIR/fengxin-core" || ! -x "$FENGXIN_OUTPUT_DIR/runti
 fi
 mkdir -p "$FENGXIN_APP/Contents/MacOS" "$FENGXIN_APP/Contents/Resources" "$FENGXIN_CACHE" "$FENGXIN_ICONS"
 # Use a canonical absolute module cache to avoid Swift cache aliases.
-env -u TMPDIR xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$FENGXIN_CACHE" \
+env -u TMPDIR xcrun swiftc -swift-version 6 -parse-as-library -module-cache-path "$FENGXIN_CACHE" \
   -framework SwiftUI -framework AppKit -framework AVFoundation \
   mac/app/FengxinCore.swift mac/app/FengxinMac.swift -o "$FENGXIN_APP/Contents/MacOS/FengxinMac"
-env -u TMPDIR xcrun swift -module-cache-path "$FENGXIN_CACHE" mac/app/Icon.swift "$FENGXIN_BUILD_DIR/AppIcon.png"
+env -u TMPDIR xcrun swift -swift-version 6 -module-cache-path "$FENGXIN_CACHE" mac/app/Icon.swift "$FENGXIN_BUILD_DIR/AppIcon.png"
 for FENGXIN_SIZE in 16 32 128 256 512; do
   sips -z "$FENGXIN_SIZE" "$FENGXIN_SIZE" "$FENGXIN_BUILD_DIR/AppIcon.png" --out "$FENGXIN_ICONS/icon_${FENGXIN_SIZE}x${FENGXIN_SIZE}.png" >/dev/null
   FENGXIN_DOUBLE=$(( FENGXIN_SIZE * 2 ))
