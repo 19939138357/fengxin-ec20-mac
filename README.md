@@ -4,6 +4,14 @@
 
 **本项目公开源码，采用 PolyForm Noncommercial 1.0.0 非商业许可。** 底层包含 VoHive 衍生代码，保留原作者声明；蜂信是独立的 Mac 界面与适配版本，不是 VoCat 或 VoHive 官方发行版。请先阅读 [LICENSE](LICENSE) 与 [NOTICE.md](NOTICE.md)。
 
+## 1.1.0 更新
+
+- 原生界面迁移到 Swift 6 和 SwiftUI Observation。拨号、短信和设置页按各自使用的数据刷新。
+- 音频设备的读取和保存互斥。保存期间重复点击只提交一次，较晚返回的请求不会把新选择误标为已保存。
+- Go 网关使用 Go 1.27.5 构建，升级 sipgo 至 1.7.5、串口库至 1.8.0、zap 至 1.28.0。桌面网关继续使用兼容的 1.0.0-fengxin 协议标识。
+
+在 Apple Silicon Mac 上通过 Swift 6 离线回归、21 项 Python 测试、8 个 Go 包的测试及 4 个通信包的并发检查。未连接模块时，可以查阅归档、编写草稿，拨号和发送会等待设备与网络就绪。
+
 ## 功能与状态
 
 | 功能 | 说明 |
@@ -22,8 +30,8 @@
 
 当前构建目标为 **Apple Silicon / macOS 27**，其他 Mac 系统版本尚未验证。准备：
 
-- Xcode Command Line Tools，提供 `xcrun`、Swift 编译器和 macOS SDK。
-- Go 1.26.3 或更新版本，Python 3.12 或更新版本，Python 包安装需要网络。
+- 支持 Swift 6 的 Xcode Command Line Tools，提供 `xcrun`、Swift 编译器和 macOS SDK。
+- 本次使用 Go 1.27.5 和 Swift 6.4.4，Go 模块最低版本为 1.26.3。Python 3.12 或更新版本，Python 包安装需要网络。
 - 支持语音及 USB Audio 的 EC20 模块、天线、可用 SIM 和适配载板。
 
 克隆或下载本仓库后，在源码根目录执行：
@@ -70,7 +78,7 @@ Mac 原生界面可使用模拟设备状态测试拨号和发送按钮、草稿�
 
 ```sh
 mkdir -p .build
-xcrun swiftc -swift-version 5 -D FENGXIN_MODEL_TESTS \
+xcrun swiftc -swift-version 6 -D FENGXIN_MODEL_TESTS \
   mac/app/FengxinCore.swift mac/app/FengxinMac.swift mac/tests/FengxinOfflineTests.swift \
   -o .build/fengxin-offline-tests
 .build/fengxin-offline-tests
